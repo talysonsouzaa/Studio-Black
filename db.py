@@ -9,6 +9,7 @@ DB_CONFIG = {
     'password': os.getenv('DB_PASSWORD', '193473202@Ta'),
     'database': os.getenv('DB_NAME', 'studio_black'),
     'charset':  'utf8mb4',
+    'connection_timeout': 10,  # evita travar pra sempre se o host não responder
 }
 
 def get_connection():
