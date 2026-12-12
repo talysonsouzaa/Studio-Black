@@ -310,7 +310,7 @@ async function carregarHorarios() {
   }
 
   /* Serviços que ocupam 60min (2 slots) */
-  const SERVICOS_60MIN = new Set(['Cabelo e Barba (COMBO)', 'Pai e Filho']);
+  const SERVICOS_60MIN = new Set(['Cabelo e Barba (COMBO)', 'Pai e Filho', 'Corte + Barba + Sobrancelha (COMBO)']);
   const eh60min = SERVICOS_60MIN.has(estado.servico);
 
   function proxSlot(slot) {
