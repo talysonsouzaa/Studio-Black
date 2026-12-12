@@ -229,7 +229,7 @@ def get_horarios():
 #  Body JSON: barbeiro, servico, data, horario
 # ──────────────────────────────────────────
 # Serviços que duram 60 minutos (ocupam 2 slots de 30min)
-SERVICOS_60MIN = {'Cabelo e Barba (COMBO)', 'Pai e Filho'}
+SERVICOS_60MIN = {'Cabelo e Barba (COMBO)', 'Pai e Filho', 'Corte + Barba + Sobrancelha (COMBO)'}
 
 def proximo_slot(horario_str):
     """Retorna o slot seguinte (+30min). Ex: '10:00:00' -> '10:30:00'"""
@@ -238,6 +238,35 @@ def proximo_slot(horario_str):
     t = datetime.strptime(horario_str, fmt)
     prox = t + timedelta(minutes=30)
     return prox.strftime('%H:%M:%S')
+
+def _horario_str(h):
+    """Converte TIME do MySQL (timedelta ou str) em 'HH:MM:SS'."""
+    if hasattr(h, 'seconds'):
+        t = h.seconds
+        return f'{t // 3600:02d}:{(t % 3600) // 60:02d}:00'
+    h = str(h)
+    return h if len(h) == 8 else h + ':00'
+
+def excluir_agendamento_completo(cursor, ag):
+    """Exclui o agendamento e o slot vinculado (continuação de 60min), seja qual dos dois for informado."""
+    from datetime import datetime, timedelta
+    PREFIXO = '[continuação] '
+    horario = _horario_str(ag['horario'])
+    servico = ag['servico']
+    cursor.execute('DELETE FROM agendamentos WHERE id = %s', (ag['id'],))
+    if servico.startswith(PREFIXO):
+        # Veio a continuação: apagar o principal (slot anterior)
+        anterior = (datetime.strptime(horario, '%H:%M:%S') - timedelta(minutes=30)).strftime('%H:%M:%S')
+        cursor.execute(
+            'DELETE FROM agendamentos WHERE barbeiro = %s AND data = %s AND horario = %s AND servico = %s AND nome <=> %s AND telefone <=> %s',
+            (ag['barbeiro'], ag['data'], anterior, servico[len(PREFIXO):], ag['nome'], ag['telefone'])
+        )
+    elif servico in SERVICOS_60MIN:
+        # Veio o principal: apagar a continuação (slot seguinte)
+        cursor.execute(
+            'DELETE FROM agendamentos WHERE barbeiro = %s AND data = %s AND horario = %s AND servico = %s AND nome <=> %s AND telefone <=> %s',
+            (ag['barbeiro'], ag['data'], proximo_slot(horario), PREFIXO + servico, ag['nome'], ag['telefone'])
+        )
 
 @app.route('/agendar', methods=['POST'])
 def agendar():
@@ -419,7 +448,7 @@ def admin_cancelar(agendamento_id):
         if not ag:
             return jsonify({'erro': 'Agendamento não encontrado.'}), 404
 
-        cursor.execute('DELETE FROM agendamentos WHERE id = %s', (agendamento_id,))
+        excluir_agendamento_completo(cursor, ag)
         conn.commit()
 
         if hasattr(ag['data'], 'isoformat'):
@@ -488,7 +517,7 @@ def cliente_cancelar(agendamento_id):
         ag = cursor.fetchone()
         if not ag:
             return jsonify({'erro': 'Agendamento não encontrado ou já cancelado.'}), 404
-        cursor.execute('DELETE FROM agendamentos WHERE id = %s', (agendamento_id,))
+        excluir_agendamento_completo(cursor, ag)
         conn.commit()
         logging.info(f'Agendamento {agendamento_id} cancelado pelo cliente.')
         return jsonify({'mensagem': 'Agendamento cancelado com sucesso!'}), 200
